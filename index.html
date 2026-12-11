@@ -1577,7 +1577,8 @@
         reporterId: me.id,
         targetUserId: target.id,
         reason: reason || "Qayda pozuntusu",
-        createdAt: new Date().toLocaleString("az-AZ")
+        createdAt: new Date().toLocaleString("az-AZ"),
+        createdAtISO: new Date().toISOString()
       });
       UI.directInfoOpen = false;
       saveState();
@@ -3256,9 +3257,15 @@
       const newOrdersCount = storeOrders.filter(o => o.status === "Yeni Sifariş").length;
       const storeQuestions = (STATE.productQuestions || []).filter(q => myProductIds.has(q.productId));
       const unansweredQuestions = storeQuestions.filter(q => !q.answer).length;
-      const totalRevenue = storeOrders
-        .filter(o => o.status !== "Ləğv Edildi")
-        .reduce((sum, o) => sum + Number(o.grandTotal || 0), 0);
+      const storeRevenue = order => (order.items || []).filter(it => myProductIds.has(it.productId)).reduce((sum, it) => sum + Number(it.price || 0) * Number(it.qty || 0), 0);
+      const totalRevenue = storeOrders.filter(o => o.status !== "Ləğv Edildi").reduce((sum, o) => sum + storeRevenue(o), 0);
+      const todayKey = new Date().toISOString().slice(0,10);
+      const monthKey = todayKey.slice(0,7);
+      const datedOrders = storeOrders.filter(o => o.createdAtISO && !Number.isNaN(Date.parse(o.createdAtISO)));
+      const todayRevenue = datedOrders.filter(o => o.createdAtISO.slice(0,10) === todayKey && o.status !== "Ləğv Edildi").reduce((sum,o) => sum + storeRevenue(o),0);
+      const monthRevenue = datedOrders.filter(o => o.createdAtISO.slice(0,7) === monthKey && o.status !== "Ləğv Edildi").reduce((sum,o) => sum + storeRevenue(o),0);
+      const deliveredCount = storeOrders.filter(o => o.status === "Təhvil Verildi").length;
+      const cancelledCount = storeOrders.filter(o => o.status === "Ləğv Edildi").length;
 
       return `
         <div class="p-3.5 bg-zinc-50 border-b border-zinc-200 space-y-3">
@@ -3426,9 +3433,14 @@
           ` : ""}
 
           ${UI.sellerHubTab === "stats" ? `
-            <div class="grid grid-cols-2 gap-2.5">
-              <div class="p-3.5 rounded-2xl bg-white border border-zinc-200">
-                <div class="text-[11px] text-zinc-500">Ümumi Satış Dövriyyəsi</div>
+            <div class="space-y-2.5">
+              <div class="grid grid-cols-2 gap-2.5">
+                <div class="p-3 rounded-2xl bg-white border border-zinc-200"><div class="text-[11px] text-zinc-500">Bu gün</div><div class="text-lg font-extrabold text-emerald-600 mt-1">${todayRevenue.toFixed(2)} AZN</div></div>
+                <div class="p-3 rounded-2xl bg-white border border-zinc-200"><div class="text-[11px] text-zinc-500">Bu ay</div><div class="text-lg font-extrabold mt-1">${monthRevenue.toFixed(2)} AZN</div></div>
+              </div>
+              <div class="grid grid-cols-2 gap-2.5">
+                <div class="p-3.5 rounded-2xl bg-white border border-zinc-200">
+                  <div class="text-[11px] text-zinc-500">Ümumi Satış Dövriyyəsi</div>
                 <div class="text-xl font-extrabold text-emerald-600 mt-1">${totalRevenue} AZN</div>
               </div>
               <div class="p-3.5 rounded-2xl bg-white border border-zinc-200">
@@ -3443,7 +3455,9 @@
                 <div class="text-[11px] text-zinc-500">Mağaza İzləyiciləri</div>
                 <div class="text-xl font-extrabold text-blue-600 mt-1">${me.followers.length} nəfər</div>
               </div>
+              <div class="p-3.5 rounded-2xl bg-white border border-zinc-200"><div class="text-[11px] text-zinc-500">Təhvil verilən / ləğv edilən</div><div class="text-lg font-extrabold mt-1">${deliveredCount} / ${cancelledCount}</div></div>
             </div>
+            <p class="text-[10px] text-zinc-400">Demo hesabatıdır. Günlük və aylıq göstəricilər tarix möhürü olan sifarişlərə əsaslanır. Dövriyyə xalis mənfəət deyil.</p>
           ` : ""}
 
           ${UI.sellerHubTab === "delivery" ? `
