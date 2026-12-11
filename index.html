@@ -621,8 +621,10 @@
         }
         const parsed = JSON.parse(raw);
         const merged = { ...JSON.parse(JSON.stringify(DEFAULT_DATA)), ...parsed };
-        // Real sign-in is managed by Supabase Auth; never trust a localStorage user id as a session.
-        merged.currentUserId = null;
+        // Real accounts always require Supabase Auth. Only the two built-in demo profiles may restore a local demo session.
+        const allowedDemoIds = ["u_personal_1", "u_store_geyim"];
+        merged.isDemoSession = Boolean(merged.isDemoSession && allowedDemoIds.includes(merged.currentUserId));
+        if (!merged.isDemoSession) merged.currentUserId = null;
         const sectorMigration = {
           "Geyim və Moda": "Geyim",
           "Kosmetika və Baxım": "Kosmetika",
@@ -977,14 +979,21 @@
     }
 
     function quickLogin(userId) {
+      const allowedDemoIds = ["u_personal_1", "u_store_geyim"];
+      if (!allowedDemoIds.includes(userId) || !getUserById(userId)) {
+        showToast("Demo hesabı tapılmadı. Səhifəni yeniləyin.");
+        return;
+      }
       STATE.currentUserId = userId;
       STATE.isDemoSession = true;
       UI.activeTab = "home";
       UI.viewingUserId = null;
+      UI.activeDirectUserId = null;
+      UI.activeLiveId = null;
       saveState();
       renderApp();
       const u = getCurrentUser();
-      if (u) showToast(`@${u.username} kimi daxil oldunuz`);
+      if (u) showToast(`Demo: @${u.username} hesabına daxil oldunuz`);
     }
 
     async function logoutUser() {
@@ -2259,6 +2268,12 @@
           </header>
         ` : ""}
 
+        ${STATE.isDemoSession ? `
+          <div class="shrink-0 px-3 py-2 bg-amber-50 border-b border-amber-200 flex items-center justify-between gap-2">
+            <div class="min-w-0"><div class="text-[11px] font-extrabold text-amber-900">DEMO REJİMİ</div><div class="text-[10px] text-amber-800 truncate">Sınaq məlumatlarıdır · real ödəniş edilmir</div></div>
+            <button onclick="quickLogin('${me.id === "u_personal_1" ? "u_store_geyim" : "u_personal_1"}')" class="shrink-0 px-2.5 py-1.5 rounded-lg bg-white border border-amber-300 text-[10px] font-bold text-amber-900">${me.accountType === "store" ? "Alıcıya keç" : "Mağazaya keç"}</button>
+          </div>
+        ` : ""}
         <main class="flex-1 overflow-y-auto no-scrollbar relative ${UI.activeTab === "explore" ? "bg-black" : "bg-white"}">
           ${renderCurrentTab()}
         </main>
@@ -2422,10 +2437,23 @@
                 </button>
               </form>
 
-              <button type="button" onclick="quickLogin('u_personal_1')" class="w-full py-3 rounded-xl border border-zinc-700 bg-zinc-900 text-white font-bold text-sm hover:bg-zinc-800 active:scale-[0.99] transition">
-                👀 Qeydiyyatsız demo kimi daxil ol
-              </button>
-              <p class="text-center text-[10px] text-zinc-500">Demo rejimi: nümunə məlumatları sınamaq üçündür.</p>
+              <div class="rounded-2xl border border-zinc-700 bg-zinc-900/80 p-3 space-y-2.5">
+                <div class="text-center">
+                  <div class="text-sm font-extrabold text-white">BAZAR-ı qeydiyyatsız sına</div>
+                  <p class="text-[10px] text-zinc-400 mt-1">Hazır nümunə hesablarından birini seç.</p>
+                </div>
+                <button type="button" onclick="quickLogin('u_personal_1')" class="w-full p-3 rounded-xl bg-zinc-800 border border-zinc-700 text-left flex items-center gap-3 hover:bg-zinc-700 active:scale-[0.99] transition">
+                  <span class="w-10 h-10 rounded-full bg-gradient-to-br from-pink-500 to-violet-600 flex items-center justify-center text-lg">👤</span>
+                  <span class="flex-1"><span class="block text-sm font-bold text-white">Alıcı hesabı</span><span class="block text-[10px] text-zinc-400">@nigar.aliyeva · lent, kəşf et, səbət</span></span>
+                  <span class="text-white">→</span>
+                </button>
+                <button type="button" onclick="quickLogin('u_store_geyim')" class="w-full p-3 rounded-xl bg-zinc-800 border border-zinc-700 text-left flex items-center gap-3 hover:bg-zinc-700 active:scale-[0.99] transition">
+                  <span class="w-10 h-10 rounded-full bg-gradient-to-br from-orange-500 to-pink-600 flex items-center justify-center text-lg">🏪</span>
+                  <span class="flex-1"><span class="block text-sm font-bold text-white">Mağaza hesabı</span><span class="block text-[10px] text-zinc-400">@modabaku.az · məhsullar və satıcı paneli</span></span>
+                  <span class="text-white">→</span>
+                </button>
+                <p class="text-center text-[10px] leading-relaxed text-zinc-500">Demo məlumatları yalnız bu cihazın brauzerində saxlanılır. Real ödəniş və sifariş emalı aparılmır.</p>
+              </div>
 
               <div class="text-center text-xs text-zinc-400">
                 Hesabınız yoxdur?
