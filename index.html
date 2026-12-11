@@ -978,6 +978,7 @@
 
     function quickLogin(userId) {
       STATE.currentUserId = userId;
+      STATE.isDemoSession = true;
       UI.activeTab = "home";
       UI.viewingUserId = null;
       saveState();
@@ -987,15 +988,18 @@
     }
 
     async function logoutUser() {
-      try {
-        const supabase = await getBazarSupabase();
-        const { error } = await supabase.auth.signOut();
-        if (error) throw error;
-      } catch (error) {
-        console.error("BAZAR logout error:", error);
-        showToast("Çıxış zamanı xəta baş verdi.");
-        return;
+      if (!STATE.isDemoSession) {
+        try {
+          const supabase = await getBazarSupabase();
+          const { error } = await supabase.auth.signOut();
+          if (error) throw error;
+        } catch (error) {
+          console.error("BAZAR logout error:", error);
+          showToast("Çıxış zamanı xəta baş verdi.");
+          return;
+        }
       }
+      STATE.isDemoSession = false;
       STATE.currentUserId = null;
       UI.activeDirectUserId = null;
       UI.activeLiveId = null;
@@ -2417,6 +2421,11 @@
                   Daxil ol
                 </button>
               </form>
+
+              <button type="button" onclick="quickLogin('u_personal_1')" class="w-full py-3 rounded-xl border border-zinc-700 bg-zinc-900 text-white font-bold text-sm hover:bg-zinc-800 active:scale-[0.99] transition">
+                👀 Qeydiyyatsız demo kimi daxil ol
+              </button>
+              <p class="text-center text-[10px] text-zinc-500">Demo rejimi: nümunə məlumatları sınamaq üçündür.</p>
 
               <div class="text-center text-xs text-zinc-400">
                 Hesabınız yoxdur?
