@@ -126,6 +126,8 @@
       APP_NAME: "BAZAR",
       VERSION: "v1.9.5",
       STORAGE_KEY: "BAZAR_V1_STATE",
+      SUPABASE_URL: "https://xsgatqjzbowhrfkocrov.supabase.co",
+      SUPABASE_PUBLISHABLE_KEY: "sb_publishable_YfwLPBbs3ehzuA9stBlTEQ_fQfwywgc",
 
       SECTOR_CATEGORIES: {
         "Geyim": ["Qadın", "Kişi", "Uşaq", "Ayaqqabı"],
@@ -172,7 +174,7 @@
        MODULE 2: STATE (MƏLUMAT BAZASI, TEST HESABLARI VƏ LOCALSTORAGE İDARƏETMƏSİ)
        ========================================================================== */
     const DEFAULT_DATA = {
-      currentUserId: "u_store_geyim",
+      currentUserId: null,
       users: [
         {
           id: "u_personal_1",
@@ -619,6 +621,8 @@
         }
         const parsed = JSON.parse(raw);
         const merged = { ...JSON.parse(JSON.stringify(DEFAULT_DATA)), ...parsed };
+        // Real sign-in is managed by Supabase Auth; never trust a localStorage user id as a session.
+        merged.currentUserId = null;
         const sectorMigration = {
           "Geyim və Moda": "Geyim",
           "Kosmetika və Baxım": "Kosmetika",
@@ -772,13 +776,111 @@
     /* ==========================================================================
        MODULE 4: ACTIONS (SOSİAL, HEKAYƏLƏR, KOMBİN SATIŞI, SƏBƏT, CANLI YAYIM)
        ========================================================================== */
-    function handleRegister(e) {
+    let bazarSupabasePromise = null;
+
+    async function getBazarSupabase() {
+      if (!bazarSupabasePromise) {
+        bazarSupabasePromise = import("https://esm.sh/@supabase/supabase-js@2.120.0")
+          .then(({ createClient }) => createClient(CONFIG.SUPABASE_URL, CONFIG.SUPABASE_PUBLISHABLE_KEY));
+      }
+      return bazarSupabasePromise;
+    }
+
+    async function ensureBazarProfile(authUser) {
+      const supabase = await getBazarSupabase();
+      const metadata = authUser.user_metadata || {};
+      const fullName = String(metadata.full_name || authUser.email?.split("@")[0] || "BAZAR istifadəçisi").trim();
+      const firstName = String(metadata.first_name || fullName.split(" ")[0] || "").trim();
+      const lastName = String(metadata.last_name || fullName.split(" ").slice(1).join(" ") || "").trim();
+      let { data: profile, error } = await supabase.from("profiles").select("*").eq("id", authUser.id).maybeSingle();
+      if (error) throw error;
+
+      if (!profile) {
+        const baseUsername = String(metadata.username || authUser.email?.split("@")[0] || "bazar_user")
+          .toLowerCase().replace(/[^a-z0-9._]/g, "").slice(0, 18) || "bazar_user";
+        const username = baseUsername;
+        const created = await supabase.from("profiles").insert({
+          id: authUser.id,
+          full_name: fullName,
+          username,
+          role: "customer"
+        }).select("*").single();
+        if (created.error) throw created.error;
+        profile = created.data;
+      }
+
+      let { data: shops, error: shopError } = await supabase.from("shops")
+        .select("id,name,description,logo_url,cover_url,status")
+        .eq("owner_id", authUser.id).limit(1);
+      if (shopError) throw shopError;
+
+      if (!shops?.length && metadata.account_type === "store") {
+        const createdShop = await supabase.from("shops").insert({
+          owner_id: authUser.id,
+          name: String(metadata.shop_name || `${fullName} mağazası`).slice(0, 120),
+          description: String(metadata.shop_description || "BAZAR mağazası").slice(0, 1000),
+          status: "pending"
+        }).select("id,name,description,logo_url,cover_url,status").single();
+        if (createdShop.error) throw createdShop.error;
+        shops = [createdShop.data];
+      }
+
+      const shop = shops?.[0] || null;
+      const parts = (profile.full_name || fullName).trim().split(/\s+/);
+      const appUser = {
+        id: authUser.id,
+        profileCode: `BZR-${authUser.id.slice(0, 4).toUpperCase()}`,
+        firstName: parts[0] || firstName,
+        lastName: parts.slice(1).join(" ") || lastName,
+        fullName: profile.full_name || fullName,
+        username: profile.username || "bazar_user",
+        phone: authUser.phone || metadata.phone || "",
+        phoneVerified: Boolean(profile.phone_verified),
+        accountType: shop ? "store" : "personal",
+        role: profile.role,
+        isPublic: true,
+        sector: metadata.sector || "",
+        storeId: shop?.id || null,
+        storeStatus: shop?.status || null,
+        bio: profile.bio || "",
+        avatarUrl: profile.avatar_url || "",
+        avatarBg: "linear-gradient(135deg, #6366f1, #ec4899)",
+        followers: [], following: [], savedPosts: [], blockedUsers: [],
+        deliveryZones: {}, freeShippingMin: 0
+      };
+      const existingIndex = STATE.users.findIndex(user => user.id === authUser.id);
+      if (existingIndex >= 0) STATE.users[existingIndex] = { ...STATE.users[existingIndex], ...appUser };
+      else STATE.users.push(appUser);
+      STATE.currentUserId = authUser.id;
+      saveState();
+      return appUser;
+    }
+
+    async function restoreBazarSession() {
+      try {
+        const supabase = await getBazarSupabase();
+        const { data, error } = await supabase.auth.getSession();
+        if (error) throw error;
+        if (data.session?.user) {
+          await ensureBazarProfile(data.session.user);
+          renderApp();
+        }
+      } catch (error) {
+        console.error("BAZAR session restore error:", error);
+        showToast("Hesab məlumatları yüklənmədi. Yenidən daxil olun.");
+      }
+    }
+
+    async function handleRegister(e) {
       e.preventDefault();
       const accountType = UI.regAccountType;
       const firstName = document.getElementById("reg-firstname").value.trim();
       const lastName = document.getElementById("reg-lastname").value.trim();
       const fullName = `${firstName} ${lastName}`.trim();
       const phone = document.getElementById("reg-phone").value.trim();
+      const email = document.getElementById("reg-email").value.trim().toLowerCase();
+      const password = document.getElementById("reg-password").value;
+      const passwordConfirm = document.getElementById("reg-password-confirm").value;
       const rawUsername = document.getElementById("reg-username").value.trim().toLowerCase().replace(/^@+/, "");
       const privacyEl = document.getElementById("reg-privacy");
       const isPublic = privacyEl ? privacyEl.value === "public" : true;
@@ -786,8 +888,16 @@
       const sector = accountType === "store" ? (sectorEl ? sectorEl.value : "Geyim") : "";
       const acceptedTerms = document.getElementById("reg-terms")?.checked;
 
-      if (!firstName || !lastName || !phone || !rawUsername) {
-        showToast("Zəhmət olmasa Ad, Soyad, Mobil nömrə və İstifadəçi adı xanalarını doldurun.");
+      if (!firstName || !lastName || !phone || !email || !rawUsername || !password) {
+        showToast("Bütün qeydiyyat xanalarını doldurun.");
+        return;
+      }
+      if (password.length < 8) {
+        showToast("Şifrə ən azı 8 simvoldan ibarət olmalıdır.");
+        return;
+      }
+      if (password !== passwordConfirm) {
+        showToast("Şifrələr eyni deyil.");
         return;
       }
 
@@ -806,94 +916,64 @@
         return;
       }
 
-      if (STATE.users.some(u => u.username.toLowerCase() === rawUsername)) {
-        showToast(`"@${rawUsername}" artıq istifadə olunub! Başqa istifadəçi adı seçin.`);
-        return;
-      }
-
-      const cleanPhone = phone.replace(/\s+/g, "");
-      if (STATE.users.some(u => (u.phone || "").replace(/\s+/g, "") === cleanPhone)) {
-        showToast("Bu telefon nömrəsi ilə artıq hesab qeydiyyatdan keçib.");
-        return;
-      }
-
-      const defaultZones = {};
-      if (accountType === "store") {
-        CONFIG.REGIONS.forEach(r => {
-          defaultZones[r] = { active: r === "Bakı" || r === "Sumqayıt", fee: r === "Bakı" ? 3 : 5 };
+      try {
+        const supabase = await getBazarSupabase();
+        const { data, error } = await supabase.auth.signUp({
+          email,
+          password,
+          options: {
+            data: {
+              full_name: fullName,
+              first_name: firstName,
+              last_name: lastName,
+              username: rawUsername,
+              phone,
+              account_type: accountType,
+              sector,
+              shop_name: accountType === "store" ? `${fullName} mağazası` : "",
+              accepted_terms: true
+            }
+          }
         });
-      }
-
-      const newUser = {
-        id: "u_" + Date.now(),
-        profileCode: "BZR-" + Math.floor(1000 + Math.random() * 9000),
-        firstName,
-        lastName,
-        fullName,
-        username: rawUsername,
-        phone,
-        phoneVerified: true,
-        password: "123456",
-        accountType,
-        isPublic,
-        sector,
-        storeScore: 9.0,
-        bio: accountType === "store" ? `🛍️ ${sector} üzrə rəsmi mağaza hesabımız` : "BAZAR platformasında yeni profil ✨",
-        website: "",
-        avatarUrl: "",
-        avatarBg: accountType === "store"
-          ? "linear-gradient(135deg, #f97316, #e11d48)"
-          : "linear-gradient(135deg, #6366f1, #ec4899)",
-        followers: [],
-        following: ["u_store_geyim", "u_store_tech"],
-        savedPosts: [],
-        blockedUsers: [],
-        deliveryZones: defaultZones,
-        freeShippingMin: accountType === "store" ? 50 : 0
-      };
-
-      STATE.users.forEach(u => {
-        if (newUser.following.includes(u.id) && !u.followers.includes(newUser.id)) {
-          u.followers.push(newUser.id);
+        if (error) throw error;
+        if (data.session?.user) {
+          const newUser = await ensureBazarProfile(data.session.user);
+          UI.activeTab = "home";
+          UI.viewingUserId = null;
+          renderApp();
+          showToast(`Xoş gəldiniz, @${newUser.username}!`);
+        } else {
+          UI.authMode = "login";
+          renderApp();
+          showToast("Təsdiq linki e-poçtunuza göndərildi. E-poçtu təsdiqləyib daxil olun.");
         }
-      });
-
-      STATE.users.push(newUser);
-      STATE.currentUserId = newUser.id;
-      UI.activeTab = accountType === "store" ? "profile" : "home";
-      UI.viewingUserId = null;
-      if (accountType === "store") UI.profileSubTab = "seller_hub";
-      saveState();
-      renderApp();
-      showToast(`Xoş gəldiniz, @${newUser.username}! (${newUser.profileCode})`);
+      } catch (error) {
+        console.error("BAZAR registration error:", error);
+        showToast(error.message || "Qeydiyyat zamanı xəta baş verdi.");
+      }
     }
 
-    function handleLogin(e) {
+    async function handleLogin(e) {
       e.preventDefault();
-      const loginInput = document.getElementById("login-identifier").value.trim().toLowerCase().replace(/^@+/, "");
-      const passwordEl = document.getElementById("login-password");
-      const passwordInput = passwordEl ? passwordEl.value.trim() : "";
-      if (!loginInput) {
-        showToast("İstifadəçi adı və ya mobil nömrəni daxil edin.");
+      const email = document.getElementById("login-identifier").value.trim().toLowerCase();
+      const password = document.getElementById("login-password").value;
+      if (!email || !password) {
+        showToast("E-poçt və şifrəni daxil edin.");
         return;
       }
-      const user = STATE.users.find(
-        u => u.username.toLowerCase() === loginInput || (u.phone || "").replace(/\s+/g, "") === loginInput.replace(/\s+/g, "")
-      );
-      if (!user) {
-        showToast("Bu məlumatla hesab tapılmadı. Qeydiyyatdan keçin.");
-        return;
+      try {
+        const supabase = await getBazarSupabase();
+        const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+        if (error) throw error;
+        const user = await ensureBazarProfile(data.user);
+        UI.activeTab = "home";
+        UI.viewingUserId = null;
+        renderApp();
+        showToast(`@${user.username} hesabına daxil oldunuz.`);
+      } catch (error) {
+        console.error("BAZAR login error:", error);
+        showToast(error.message || "Giriş alınmadı. Məlumatları yoxlayın.");
       }
-      if (passwordInput && (user.password || "123456") !== passwordInput) {
-        showToast("Şifrə yanlışdır! (Test hesabları üçün şifrə: 123456)");
-        return;
-      }
-      STATE.currentUserId = user.id;
-      UI.activeTab = "home";
-      UI.viewingUserId = null;
-      saveState();
-      renderApp();
-      showToast(`@${user.username} hesabına daxil olundu`);
     }
 
     function quickLogin(userId) {
@@ -906,7 +986,16 @@
       if (u) showToast(`@${u.username} kimi daxil oldunuz`);
     }
 
-    function logoutUser() {
+    async function logoutUser() {
+      try {
+        const supabase = await getBazarSupabase();
+        const { error } = await supabase.auth.signOut();
+        if (error) throw error;
+      } catch (error) {
+        console.error("BAZAR logout error:", error);
+        showToast("Çıxış zamanı xəta baş verdi.");
+        return;
+      }
       STATE.currentUserId = null;
       UI.activeDirectUserId = null;
       UI.activeLiveId = null;
@@ -997,7 +1086,8 @@
       renderApp();
     }
 
-    function cyclePostSlide(postId, delta) {      const post = STATE.posts.find(p => p.id === postId);
+    function cyclePostSlide(postId, delta) {
+      const post = STATE.posts.find(p => p.id === postId);
       if (!post || !post.slides || post.slides.length <= 1) return;
       const cur = UI.postSlideIndexMap[postId] || 0;
       const next = (cur + delta + post.slides.length) % post.slides.length;
@@ -1996,7 +2086,8 @@
           salesCount: live.salesCount || 0,
           salesRevenue: live.salesRevenue || 0
         };
-      }      STATE.liveStreams = STATE.liveStreams.filter(l => l.id !== liveId);
+      }
+      STATE.liveStreams = STATE.liveStreams.filter(l => l.id !== liveId);
       UI.activeLiveId = null;
       UI.livePinDrawerOpen = false;
       saveState();
@@ -2312,11 +2403,11 @@
             ${UI.authMode === "login" ? `
               <form onsubmit="handleLogin(event)" class="space-y-3">
                 <div>
-                  <input id="login-identifier" type="text" placeholder="İstifadəçi adı və ya mobil nömrə" class="w-full px-4 py-3.5 rounded-xl border border-zinc-800 bg-zinc-900 text-white placeholder-zinc-500 text-sm outline-none focus:border-zinc-600" required />
+                  <input id="login-identifier" type="email" placeholder="E-poçt ünvanı" class="w-full px-4 py-3.5 rounded-xl border border-zinc-800 bg-zinc-900 text-white placeholder-zinc-500 text-sm outline-none focus:border-zinc-600" required />
                 </div>
 
                 <div class="relative flex items-center">
-                  <input id="login-password" type="${pwType}" placeholder="Şifrə (İstəyə bağlı / 123456)" class="w-full px-4 py-3.5 pr-11 rounded-xl border border-zinc-800 bg-zinc-900 text-white placeholder-zinc-500 text-sm outline-none focus:border-zinc-600" />
+                  <input id="login-password" type="${pwType}" placeholder="Şifrə" autocomplete="current-password" class="w-full px-4 py-3.5 pr-11 rounded-xl border border-zinc-800 bg-zinc-900 text-white placeholder-zinc-500 text-sm outline-none focus:border-zinc-600" required />
                   <button type="button" onclick="UI.showAuthPassword=!UI.showAuthPassword; renderApp();" class="absolute right-3.5 text-zinc-400 text-sm" title="Şifrəni göstər/gizlət">
                     ${UI.showAuthPassword ? "🙈" : "👁️"}
                   </button>
@@ -2334,22 +2425,6 @@
                 </button>
               </div>
 
-              <div class="pt-4 border-t border-zinc-900">
-                <div class="text-[10px] font-bold text-zinc-500 uppercase tracking-wider mb-2 text-center">Sürətli Test Girişi</div>
-                <div class="grid grid-cols-2 gap-2">
-                  ${STATE.users.map(u => `
-                    <button type="button" onclick="quickLogin('${u.id}')" class="p-2.5 rounded-xl border border-zinc-800 bg-zinc-900/70 hover:bg-zinc-900 flex items-center gap-2 text-left transition">
-                      <div class="w-7 h-7 rounded-full flex items-center justify-center text-white font-bold text-[11px] shrink-0" style="background:${u.avatarBg}">
-                        ${escapeHTML(u.fullName.charAt(0))}
-                      </div>
-                      <div class="min-w-0">
-                        <div class="text-[11px] font-bold text-zinc-200 truncate">@${escapeHTML(u.username)}</div>
-                        <div class="text-[9px] text-zinc-500">${u.accountType === 'store' ? '🏪 Mağaza' : '👤 Şəxsi'}</div>
-                      </div>
-                    </button>
-                  `).join("")}
-                </div>
-              </div>
             ` : `
               <form onsubmit="handleRegister(event)" class="space-y-3">
                 <div class="grid grid-cols-2 gap-2">
@@ -2371,6 +2446,18 @@
 
                 <div>
                   <input id="reg-phone" type="tel" placeholder="Mobil nömrə (+994...)" class="w-full px-4 py-3.5 rounded-xl border border-zinc-800 bg-zinc-900 text-white placeholder-zinc-500 text-sm outline-none focus:border-zinc-600" required />
+                </div>
+
+                <div>
+                  <input id="reg-email" type="email" placeholder="E-poçt ünvanı" autocomplete="email" class="w-full px-4 py-3.5 rounded-xl border border-zinc-800 bg-zinc-900 text-white placeholder-zinc-500 text-sm outline-none focus:border-zinc-600" required />
+                </div>
+
+                <div>
+                  <input id="reg-password" type="${pwType}" placeholder="Şifrə (ən azı 8 simvol)" autocomplete="new-password" class="w-full px-4 py-3.5 rounded-xl border border-zinc-800 bg-zinc-900 text-white placeholder-zinc-500 text-sm outline-none focus:border-zinc-600" required minlength="8" />
+                </div>
+
+                <div>
+                  <input id="reg-password-confirm" type="${pwType}" placeholder="Şifrəni təkrar daxil edin" autocomplete="new-password" class="w-full px-4 py-3.5 rounded-xl border border-zinc-800 bg-zinc-900 text-white placeholder-zinc-500 text-sm outline-none focus:border-zinc-600" required minlength="8" />
                 </div>
 
                 <div>
@@ -2995,7 +3082,8 @@
                   </select>
                 </div>
                 <div>
-                  <label class="block text-xs font-bold text-zinc-700 mb-1">Model Kodu</label>                  <input id="prod-model-code" type="text" placeholder="BZ-2026-01" class="w-full px-3.5 py-3 rounded-2xl border border-zinc-200 bg-zinc-50 text-xs outline-none" />
+                  <label class="block text-xs font-bold text-zinc-700 mb-1">Model Kodu</label>
+                  <input id="prod-model-code" type="text" placeholder="BZ-2026-01" class="w-full px-3.5 py-3 rounded-2xl border border-zinc-200 bg-zinc-50 text-xs outline-none" />
                 </div>
               </div>
 
@@ -3994,7 +4082,8 @@
                 <div class="w-9 h-9 rounded-full overflow-hidden flex items-center justify-center font-bold text-xs border border-white shrink-0" style="background:${author.avatarBg}">
                   ${renderUserAvatarInner(author, "text-xs")}
                 </div>
-                <div class="min-w-0">                  <div class="text-xs font-bold truncate">${escapeHTML(author.username)} ${story.audienceList === 'list_close' ? '★' : ''}</div>
+                <div class="min-w-0">
+                  <div class="text-xs font-bold truncate">${escapeHTML(author.username)} ${story.audienceList === 'list_close' ? '★' : ''}</div>
                   <div class="text-[10px] text-white/75 truncate">${escapeHTML(story.createdAt)} • ${remainingHours}s qaldı</div>
                 </div>
               </button>
@@ -4894,6 +4983,7 @@
     });
 
     renderApp();
+    restoreBazarSession();
   </script>
 </body>
 </html>
