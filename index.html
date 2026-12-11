@@ -726,6 +726,8 @@
       viewingUserId: null,
       profileSubTab: "posts",
       storeCategoryFilter: "Hamısı",
+      storeSearchQuery: "",
+      storeSortMode: "recommended",
       sellerHubTab: "orders",
       editingProductId: null,
       isEditingProfile: false,
@@ -3763,12 +3765,38 @@
             ${(() => {
               const allowedCats = CONFIG.SECTOR_CATEGORIES[targetUser.sector] || [];
               const activeFilter = allowedCats.includes(UI.storeCategoryFilter) ? UI.storeCategoryFilter : "Hamısı";
-              const visibleProducts = activeFilter === "Hamısı"
-                ? storeProducts
-                : storeProducts.filter(p => p.category === activeFilter);
+              const searchTerm = String(UI.storeSearchQuery || "").trim().toLocaleLowerCase("az");
+              let visibleProducts = storeProducts.filter(p => {
+                const categoryMatch = activeFilter === "Hamısı" || p.category === activeFilter;
+                const searchMatch = !searchTerm || [p.title, p.category, p.modelCode, p.description].some(value => String(value || "").toLocaleLowerCase("az").includes(searchTerm));
+                return categoryMatch && searchMatch;
+              });
+              const sortModes = {
+                recommended: (a, b) => (b.soldCount || 0) - (a.soldCount || 0),
+                price_asc: (a, b) => Number(a.price || 0) - Number(b.price || 0),
+                price_desc: (a, b) => Number(b.price || 0) - Number(a.price || 0),
+                newest: (a, b) => String(b.id).localeCompare(String(a.id))
+              };
+              visibleProducts = [...visibleProducts].sort(sortModes[UI.storeSortMode] || sortModes.recommended);
 
               return `
-                <div class="px-3 pt-3 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+                <div class="px-3 pt-3 space-y-2.5">
+                  <form onsubmit="event.preventDefault(); UI.storeSearchQuery=document.getElementById('store-catalog-search').value.trim(); renderApp();" class="flex gap-2">
+                    <input id="store-catalog-search" type="search" value="${escapeHTML(UI.storeSearchQuery || "")}" placeholder="Bu mağazada məhsul axtar..." class="min-w-0 flex-1 px-3 py-2.5 rounded-xl border border-zinc-200 bg-zinc-50 text-xs outline-none" />
+                    <button type="submit" class="px-3 rounded-xl bg-zinc-900 text-white text-xs font-bold">Axtar</button>
+                    ${UI.storeSearchQuery ? `<button type="button" onclick="UI.storeSearchQuery=''; renderApp();" class="px-3 rounded-xl bg-zinc-100 text-zinc-600 text-xs font-bold">✕</button>` : ""}
+                  </form>
+                  <div class="flex items-center justify-between gap-2">
+                    <span class="text-[11px] text-zinc-500 font-semibold">${visibleProducts.length} məhsul tapıldı</span>
+                    <select aria-label="Məhsulları sırala" onchange="UI.storeSortMode=this.value; renderApp();" class="max-w-[58%] px-2.5 py-2 rounded-xl border border-zinc-200 bg-white text-[11px] font-semibold text-zinc-700">
+                      <option value="recommended" ${UI.storeSortMode === "recommended" ? "selected" : ""}>Ən çox satılan</option>
+                      <option value="price_asc" ${UI.storeSortMode === "price_asc" ? "selected" : ""}>Əvvəlcə ucuz</option>
+                      <option value="price_desc" ${UI.storeSortMode === "price_desc" ? "selected" : ""}>Əvvəlcə bahalı</option>
+                      <option value="newest" ${UI.storeSortMode === "newest" ? "selected" : ""}>Ən yenilər</option>
+                    </select>
+                  </div>
+                </div>
+                <div class="px-3 pt-2 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
                   <button onclick="UI.storeCategoryFilter='Hamısı'; renderApp();" class="px-3 py-1.5 rounded-full text-xs font-bold whitespace-nowrap transition ${activeFilter === 'Hamısı' ? 'bg-orange-600 text-white shadow-sm' : 'bg-zinc-100 text-zinc-700'}">
                     Hamısı (${storeProducts.length})
                   </button>
@@ -3792,13 +3820,14 @@
                       <div class="rounded-2xl border border-zinc-200 overflow-hidden bg-white flex flex-col justify-between">
                         <div>
                           <div onclick="UI.activeProductDetailId='${prod.id}'; renderApp();" class="h-32 flex items-center justify-center relative cursor-pointer" style="background:${prod.mediaBg}">
-                            ${prod.mediaUrl ? `<img src="${prod.mediaUrl}" class="w-full h-full object-cover" />` : `<span class="text-5xl">${prod.mediaEmoji}</span>`}
+                            ${prod.videoUrl ? `<video src="${prod.videoUrl}" muted playsinline preload="metadata" class="w-full h-full object-cover bg-black"></video>` : prod.mediaUrl ? `<img src="${prod.mediaUrl}" loading="lazy" class="w-full h-full object-cover" />` : `<span class="text-5xl">${prod.mediaEmoji}</span>`}
                             <span class="absolute top-2 left-2 px-2 py-0.5 rounded-md bg-black/65 text-white text-[10px] font-bold">${escapeHTML(prod.category)}</span>
                           </div>
                           <div class="p-2.5">
                             <div class="text-xs font-bold text-zinc-900 line-clamp-2">${escapeHTML(prod.title)}</div>
                             <div class="flex items-center gap-1.5 mt-1">
                               <span class="text-sm font-extrabold text-orange-600">${prod.price} AZN</span>
+                              <span class="text-[10px] font-semibold ${Number(prod.stock || 0) > 0 ? "text-emerald-600" : "text-rose-600"}">${Number(prod.stock || 0) > 0 ? `Stokda: ${prod.stock}` : "Stokda yoxdur"}</span>
                               ${prod.oldPrice ? `<span class="text-[10px] text-zinc-400 line-through">${prod.oldPrice} AZN</span>` : ''}
                             </div>
                           </div>
