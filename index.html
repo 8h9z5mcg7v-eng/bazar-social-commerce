@@ -1600,17 +1600,57 @@
       const file = input.files && input.files[0];
       if (!file) return;
       const isVideo = file.type.startsWith("video/");
+      const isImage = file.type.startsWith("image/");
+      if (!isVideo && !isImage) {
+        showToast("Yalnız şəkil və video faylları qəbul edilir.");
+        input.value = "";
+        return;
+      }
+      // Demo rejimində media localStorage-da saxlanıldığı üçün fayl ölçüsünü məhdudlaşdırırıq.
+      const maxBytes = isVideo ? 3 * 1024 * 1024 : 12 * 1024 * 1024;
+      if (file.size > maxBytes) {
+        showToast(isVideo ? "Demo rejimində video maksimum 3 MB ola bilər." : "Şəkil maksimum 12 MB ola bilər. Daha kiçik fayl seçin.");
+        input.value = "";
+        return;
+      }
       const reader = new FileReader();
+      reader.onerror = function () {
+        showToast("Faylı oxumaq mümkün olmadı. Yenidən cəhd edin.");
+        input.value = "";
+      };
       reader.onload = function (ev) {
-        if (isVideo) {
-          UI.uploadedVideoDataUrl = ev.target.result;
-          UI.uploadedMediaDataUrl = "";
-        } else {
-          UI.uploadedMediaDataUrl = ev.target.result;
-          UI.uploadedVideoDataUrl = "";
-        }
-        renderApp();
-        resetViewportZoom();
+        const dataUrl = ev.target.result;
+        const finish = (optimizedUrl) => {
+          if (isVideo) {
+            UI.uploadedVideoDataUrl = dataUrl;
+            UI.uploadedMediaDataUrl = "";
+          } else {
+            UI.uploadedMediaDataUrl = optimizedUrl || dataUrl;
+            UI.uploadedVideoDataUrl = "";
+          }
+          renderApp();
+          resetViewportZoom();
+        };
+        if (isVideo) { finish(dataUrl); return; }
+        const img = new Image();
+        img.onload = function () {
+          const maxSide = 1600;
+          const scale = Math.min(1, maxSide / Math.max(img.naturalWidth, img.naturalHeight));
+          const canvas = document.createElement("canvas");
+          canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
+          canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
+          const ctx = canvas.getContext("2d");
+          if (!ctx) { finish(dataUrl); return; }
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          let optimized = canvas.toDataURL("image/jpeg", 0.82);
+          if (optimized.length > 2200000) optimized = canvas.toDataURL("image/jpeg", 0.68);
+          finish(optimized);
+        };
+        img.onerror = function () {
+          showToast("Şəkil emal olunmadı. JPG və ya PNG formatında yoxlayın.");
+          input.value = "";
+        };
+        img.src = dataUrl;
       };
       reader.readAsDataURL(file);
     }
@@ -1662,9 +1702,14 @@
       const me = getCurrentUser();
       if (!me) return;
       const caption = document.getElementById("post-caption").value.trim();
-      const isVideo = document.getElementById("post-is-video").checked;
+      const wantsReel = document.getElementById("post-is-video").checked;
+      const isVideo = Boolean(UI.uploadedVideoDataUrl);
       const addStory = document.getElementById("post-also-story") ? document.getElementById("post-also-story").checked : false;
 
+      if (wantsReel && !isVideo) {
+        showToast("Reels paylaşmaq üçün əvvəlcə video yükləyin.");
+        return;
+      }
       if (containsProfanity(caption)) {
         showToast("Açıqlamada qeyri-etik sözlər istifadə etmək olmaz.");
         return;
@@ -1681,6 +1726,7 @@
         mediaBg: preset.bg,
         mediaEmoji: preset.emoji,
         mediaUrl: UI.uploadedMediaDataUrl || "",
+        videoUrl: UI.uploadedVideoDataUrl || "",
         slides: [],
         isVideo,
         likes: [],
@@ -1777,7 +1823,7 @@
         mediaEmoji: preset.emoji,
         mediaUrl: UI.uploadedMediaDataUrl || "",
         slides: [],
-        isVideo: Boolean(UI.uploadedVideoDataUrl) || true,
+        isVideo: Boolean(UI.uploadedVideoDataUrl),
         likes: [],
         comments: [],
         createdAt: "İndi"
@@ -3169,7 +3215,7 @@
 
               <div class="flex items-center justify-between p-3 rounded-2xl bg-zinc-50 border border-zinc-200">
                 <label class="flex items-center gap-2 text-xs font-bold text-zinc-800 cursor-pointer">
-                  <input id="post-is-video" type="checkbox" checked class="w-4 h-4 accent-zinc-900" />
+                  <input id="post-is-video" type="checkbox" ${UI.uploadedVideoDataUrl ? "checked" : ""} class="w-4 h-4 accent-zinc-900" />
                   <span>🎬 Reels videosu kimi paylaş</span>
                 </label>
 
