@@ -46,3 +46,8 @@ Sonra `http://localhost:8000` ünvanına daxil olun.
 - Heç bir API açarı, parol və ya `.env` sirri repozitoriyaya əlavə edilməməlidir.
 - İstifadəçi rolları və icazələr yalnız frontend yoxlamaları ilə qorunmamalıdır.
 - Ödəniş məlumatları brauzerdə saxlanmamalıdır.
+
+
+## Backend connection
+
+The v1.9.5 prototype now uses the existing BAZAR Supabase project for email/password authentication, session restoration, profile creation after authenticated login, logout, and pending store creation. Other social-commerce modules still require incremental migration from local prototype state to the database. See [`docs/BACKEND_INTEGRATION.md`](docs/BACKEND_INTEGRATION.md) for verified scope and remaining work.
