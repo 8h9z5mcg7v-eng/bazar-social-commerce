@@ -797,7 +797,7 @@
 
       if (!profile) {
         const baseUsername = String(metadata.username || authUser.email?.split("@")[0] || "bazar_user")
-          .toLowerCase().replace(/[^a-z0-9._]/g, "").slice(0, 18) || "bazar_user";
+          .toLowerCase().replace(/[^a-z0-9._]/g, "").slice(0, 24) || "bazar_user";
         const username = baseUsername;
         const created = await supabase.from("profiles").insert({
           id: authUser.id,
