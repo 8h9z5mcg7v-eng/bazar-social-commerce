@@ -650,6 +650,7 @@
         });
         merged.stories = pruneExpiredStories(merged.stories);
         merged.reports = Array.isArray(merged.reports) ? merged.reports : [];
+        merged.productReviews = Array.isArray(merged.productReviews) ? merged.productReviews : [];
         return merged;
       } catch (e) {
         return JSON.parse(JSON.stringify(DEFAULT_DATA));
@@ -4890,6 +4891,42 @@
       `;
     }
 
+    function renderProductReviewSection(prod) {
+      const reviews = (STATE.productReviews || []).filter(r => r.productId === prod.id);
+      const me = getCurrentUser();
+      const mine = me ? reviews.find(r => r.userId === me.id) : null;
+      const average = reviews.length ? reviews.reduce((sum,r) => sum + Number(r.rating || 0),0) / reviews.length : 0;
+      let html = "<section class=\"border-t border-zinc-100 pt-3 space-y-3\"><div class=\"flex justify-between\"><h4 class=\"text-sm font-extrabold\">Müştəri rəyləri</h4><span class=\"text-xs text-zinc-400\">" + reviews.length + " rəy</span></div>";
+      html += "<div class=\"text-xs\"><span class=\"text-amber-500\">" + (reviews.length ? "★".repeat(Math.round(average)) : "☆☆☆☆☆") + "</span> <b>" + (reviews.length ? average.toFixed(1)+"/5" : "Hələ reytinq yoxdur") + "</b></div>";
+      html += "<form onsubmit=\"submitProductReview(\x27" + prod.id + "\x27,event)\" class=\"rounded-2xl bg-zinc-50 border p-3 space-y-2\"><div class=\"text-xs font-bold\">" + (mine ? "Rəyinizi yeniləyin" : "Məhsulu qiymətləndirin") + "</div>";
+      html += "<select id=\"product-review-rating\" class=\"w-full rounded-xl border bg-white px-3 py-2 text-sm\"><option value=\"\">Ulduz seçin</option>";
+      [5,4,3,2,1].forEach(n => { html += "<option value=\"" + n + "\"" + (Number(mine?.rating)===n ? " selected" : "") + ">" + "★".repeat(n) + " — " + n + "/5</option>"; });
+      html += "</select><textarea id=\"product-review-text\" rows=\"2\" maxlength=\"500\" placeholder=\"Məhsul haqqında fikrinizi yazın...\" class=\"w-full rounded-xl border bg-white px-3 py-2 text-xs\">" + (mine ? escapeHTML(mine.text) : "") + "</textarea><button class=\"w-full rounded-xl bg-zinc-900 py-2.5 text-xs font-bold text-white\">" + (mine ? "Rəyi yenilə" : "Rəy göndər") + "</button><p class=\"text-[10px] text-zinc-400\">Rəylər demo rejimində bu cihazda saxlanılır; sifarişlə təsdiqlənmiş rəy deyil.</p></form>";
+      if (!reviews.length) html += "<p class=\"text-xs text-zinc-400 text-center py-2\">Hələ rəy yoxdur. İlk rəyi siz yazın.</p>";
+      reviews.slice(0,5).forEach(r => { const u=getUserById(r.userId); const n=Math.max(0,Math.min(5,Number(r.rating)||0)); html += "<div class=\"border-b border-zinc-100 pb-2\"><b class=\"text-xs\">" + (u ? escapeHTML(u.fullName) : "BAZAR istifadəçisi") + "</b><div class=\"text-amber-500 text-xs\">" + "★".repeat(n) + "☆".repeat(5-n) + "</div><p class=\"text-xs text-zinc-600\">" + escapeHTML(r.text) + "</p></div>"; });
+      return html + "</section>";
+    }
+
+    function submitProductReview(productId,event) {
+      event.preventDefault(); const me=getCurrentUser();
+      const rating=Number(document.getElementById("product-review-rating")?.value||0);
+      const reviewText=String(document.getElementById("product-review-text")?.value||"").trim();
+      if(!me){showToast("Rəy yazmaq üçün daxil olun.");return;}
+      if(rating<1||rating>5||reviewText.length<4){showToast("Ulduz seçin və ən azı 4 simvol rəy yazın.");return;}
+      STATE.productReviews=Array.isArray(STATE.productReviews)?STATE.productReviews:[];
+      let review=STATE.productReviews.find(r=>r.productId===productId&&r.userId===me.id);
+      if(review){review.rating=rating;review.text=reviewText;review.createdAt=new Date().toLocaleDateString("az-AZ");}
+      else STATE.productReviews.unshift({id:"review_"+Date.now(),productId,userId:me.id,rating,text:reviewText,createdAt:new Date().toLocaleDateString("az-AZ")});
+      saveState();renderApp();showToast("Rəyiniz bu cihazda saxlanıldı. Təşəkkür edirik!");
+    }
+
+    function renderRelatedProducts(prod) {
+      const items=STATE.products.filter(p=>p.id!==prod.id&&(p.category===prod.category||p.storeId===prod.storeId)).slice(0,3);
+      if(!items.length)return "";
+      let html="<section class=\"border-t border-zinc-100 pt-3\"><h4 class=\"text-sm font-extrabold mb-2\">Oxşar məhsullar</h4><div class=\"grid grid-cols-3 gap-2\">";
+      items.forEach(p=>{html+="<button onclick=\"UI.activeProductDetailId=\x27"+p.id+"\x27;renderApp();\" class=\"min-w-0 text-left rounded-xl border overflow-hidden\"><div class=\"h-20 flex items-center justify-center\" style=\"background:"+p.mediaBg+"\">"+(p.mediaUrl?"<img src=\x27"+p.mediaUrl+"\x27 class=\x27w-full h-full object-cover\x27 />":"<span class=\x27text-3xl\x27>"+(p.mediaEmoji||"🛍️")+"</span>")+"</div><div class=\"p-2\"><div class=\"text-[10px] font-bold\">"+escapeHTML(p.title)+"</div><div class=\"text-[11px] font-extrabold text-orange-600\">"+p.price+" AZN</div></div></button>";});
+      return html+"</div></section>";
+    }
     function renderProductDetailModal() {
       const prod = getProductById(UI.activeProductDetailId);
       if (!prod) return "";
@@ -4931,6 +4968,9 @@
             <p class="text-xs text-zinc-600 leading-relaxed bg-zinc-50 p-3 rounded-2xl border border-zinc-100">
               ${escapeHTML(prod.description)}
             </p>
+
+            ${renderProductReviewSection(prod)}
+            ${renderRelatedProducts(prod)}
 
             <div>
               <div class="text-xs font-bold text-zinc-700 mb-1.5">Ölçü / Variant Seçin:</div>
