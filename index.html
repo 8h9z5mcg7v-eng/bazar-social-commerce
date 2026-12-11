@@ -2721,12 +2721,14 @@
           </div>
 
           <div id="media-${post.id}" ondblclick="toggleLike('${post.id}', true)" class="relative w-full aspect-[4/4.3] flex items-center justify-center overflow-hidden select-none" style="background:${activeSlide ? activeSlide.bg : post.mediaBg}">
-            ${post.mediaUrl
-              ? `<img src="${post.mediaUrl}" alt="Post" class="w-full h-full object-cover" />`
-              : `<div class="flex flex-col items-center gap-2">
-                   <span class="text-8xl drop-shadow-xl">${activeSlide ? activeSlide.emoji : post.mediaEmoji}</span>
-                   ${activeSlide ? `<span class="px-2.5 py-0.5 rounded-full bg-black/45 text-white text-[11px] font-semibold">${escapeHTML(activeSlide.label)}</span>` : ""}
-                 </div>`
+            ${post.videoUrl
+              ? `<video src="${post.videoUrl}" controls playsinline preload="metadata" class="w-full h-full object-cover bg-black" aria-label="Video paylaşımı"></video>`
+              : post.mediaUrl
+                ? `<img src="${post.mediaUrl}" alt="Post" loading="lazy" class="w-full h-full object-cover" />`
+                : `<div class="flex flex-col items-center gap-2">
+                     <span class="text-8xl drop-shadow-xl">${activeSlide ? activeSlide.emoji : post.mediaEmoji}</span>
+                     ${activeSlide ? `<span class="px-2.5 py-0.5 rounded-full bg-black/45 text-white text-[11px] font-semibold">${escapeHTML(activeSlide.label)}</span>` : ""}
+                   </div>`
             }
 
             ${outfitTags.map(tag => {
@@ -2893,11 +2895,13 @@
                 return `
                   <section class="reel-slide flex flex-col justify-between" ondblclick="toggleLike('${post.id}', true)">
                     <div id="media-${post.id}" class="absolute inset-0 flex items-center justify-center" style="background:${post.mediaBg}">
-                      ${post.mediaUrl
-                        ? `<img src="${post.mediaUrl}" class="w-full h-full object-cover" />`
-                        : `<span class="text-[120px] drop-shadow-2xl select-none">${post.mediaEmoji}</span>`
+                      ${post.videoUrl
+                        ? `<video src="${post.videoUrl}" autoplay loop muted playsinline preload="metadata" class="w-full h-full object-cover" aria-label="Reels video"></video>`
+                        : post.mediaUrl
+                          ? `<img src="${post.mediaUrl}" loading="lazy" class="w-full h-full object-cover" />`
+                          : `<span class="text-[120px] drop-shadow-2xl select-none">${post.mediaEmoji}</span>`
                       }
-                      <div class="absolute inset-0 bg-gradient-to-b from-black/45 via-transparent to-black/85"></div>
+                      <div class="absolute inset-0 bg-gradient-to-b from-black/45 via-transparent to-black/85 pointer-events-none"></div>
                     </div>
 
                     <div></div>
