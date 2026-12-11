@@ -651,6 +651,7 @@
         merged.stories = pruneExpiredStories(merged.stories);
         merged.reports = Array.isArray(merged.reports) ? merged.reports : [];
         merged.productReviews = Array.isArray(merged.productReviews) ? merged.productReviews : [];
+        merged.productQuestions = Array.isArray(merged.productQuestions) ? merged.productQuestions : [];
         return merged;
       } catch (e) {
         return JSON.parse(JSON.stringify(DEFAULT_DATA));
@@ -4920,6 +4921,43 @@
       saveState();renderApp();showToast("Rəyiniz bu cihazda saxlanıldı. Təşəkkür edirik!");
     }
 
+    function renderProductQuestionsSection(prod) {
+      const questions=(STATE.productQuestions||[]).filter(q=>q.productId===prod.id);
+      const me=getCurrentUser();
+      let html="<section class=\"border-t border-zinc-100 pt-3 space-y-3\"><div class=\"flex items-center justify-between\"><h4 class=\"text-sm font-extrabold\">Mağazaya sual-cavab</h4><span class=\"text-[11px] text-zinc-400\">"+questions.length+" sual</span></div>";
+      html+="<form onsubmit=\"submitProductQuestion(\x27"+prod.id+"\x27,event)\" class=\"rounded-2xl bg-zinc-50 border p-3 space-y-2\"><textarea id=\"product-question-text\" rows=\"2\" maxlength=\"400\" placeholder=\"Məhsul, çatdırılma və ya ölçü barədə sualınızı yazın...\" class=\"w-full rounded-xl border bg-white px-3 py-2 text-xs\"></textarea><button class=\"w-full rounded-xl bg-orange-600 py-2.5 text-xs font-bold text-white\">Sualı mağazaya göndər</button><p class=\"text-[10px] text-zinc-400\">Demo rejimi: suallar bu cihazda saxlanılır və ictimai görünür.</p></form>";
+      if(!questions.length) html+="<p class=\"text-xs text-zinc-400 text-center py-2\">Hələ sual verilməyib.</p>";
+      questions.slice(0,10).forEach(q=>{
+        html+="<article class=\"rounded-xl border border-zinc-100 p-3 space-y-2\"><div class=\"flex justify-between gap-2\"><b class=\"text-xs text-zinc-800\">"+escapeHTML(q.userName||"İstifadəçi")+"</b><span class=\"text-[10px] text-zinc-400\">"+escapeHTML(q.createdAt||"")+"</span></div><p class=\"text-xs text-zinc-700\">❓ "+escapeHTML(q.text)+"</p>";
+        if(q.answer) html+="<div class=\"rounded-lg bg-emerald-50 p-2 text-xs text-emerald-900\"><b>🏪 Mağazanın cavabı:</b><p>"+escapeHTML(q.answer)+"</p></div>";
+        else if(me && me.id===prod.storeId) html+="<form onsubmit=\"submitProductAnswer(\x27"+q.id+"\x27,event)\" class=\"flex gap-2\"><input id=\"product-answer-"+q.id+"\" maxlength=\"400\" placeholder=\"Cavabınızı yazın...\" class=\"min-w-0 flex-1 rounded-lg border px-2 py-2 text-xs\"/><button class=\"rounded-lg bg-zinc-900 px-3 text-xs font-bold text-white\">Cavabla</button></form>";
+        html+="</article>";
+      });
+      return html+"</section>";
+    }
+
+    function submitProductQuestion(productId,event) {
+      event.preventDefault(); const me=getCurrentUser();
+      if(!me){showToast("Sual göndərmək üçün daxil olun.");return;}
+      const field=document.getElementById("product-question-text"); const value=String(field?.value||"").trim();
+      if(value.length<4){showToast("Sual ən azı 4 simvol olmalıdır.");return;}
+      STATE.productQuestions=Array.isArray(STATE.productQuestions)?STATE.productQuestions:[];
+      STATE.productQuestions.unshift({id:"question_"+Date.now(),productId,userId:me.id,userName:me.fullName,text:value,answer:"",createdAt:new Date().toLocaleDateString("az-AZ")});
+      saveState();renderApp();showToast("Sualınız mağazanın sual-cavab bölməsinə əlavə edildi.");
+    }
+
+    function submitProductAnswer(questionId,event) {
+      event.preventDefault(); const me=getCurrentUser();
+      const question=(STATE.productQuestions||[]).find(q=>q.id===questionId);
+      if(!me||!question){showToast("Sual tapılmadı.");return;}
+      const product=getProductById(question.productId);
+      if(!product||product.storeId!==me.id){showToast("Yalnız məhsulun sahibi cavab yaza bilər.");return;}
+      const field=document.getElementById("product-answer-"+questionId); const value=String(field?.value||"").trim();
+      if(value.length<2){showToast("Cavabınızı yazın.");return;}
+      question.answer=value;question.answeredAt=new Date().toLocaleDateString("az-AZ");
+      saveState();renderApp();showToast("Cavabınız əlavə edildi.");
+    }
+
     function renderRelatedProducts(prod) {
       const items=STATE.products.filter(p=>p.id!==prod.id&&(p.category===prod.category||p.storeId===prod.storeId)).slice(0,3);
       if(!items.length)return "";
@@ -4970,6 +5008,7 @@
             </p>
 
             ${renderProductReviewSection(prod)}
+            ${renderProductQuestionsSection(prod)}
             ${renderRelatedProducts(prod)}
 
             <div>
